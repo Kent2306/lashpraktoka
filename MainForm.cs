@@ -2,45 +2,85 @@ using System.ComponentModel;
 
 namespace ShoeStoreApp;
 
-public sealed class MainForm : Form
+public sealed class ShopMainWindow : Form
 {
-    private readonly DataStore _store;
-    private readonly AppUser? _user;
-    private readonly DataGridView _productsGrid = Grid();
-    private readonly DataGridView _ordersGrid = Grid();
-    private readonly TextBox _searchBox = new() { Width = 220, PlaceholderText = "Поиск" };
-    private readonly ComboBox _categoryBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
-    private readonly ComboBox _sortBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
+    private readonly DataStore _dataStorage;
+    private readonly AppUser? _currentSessionUser;
 
-    public MainForm(DataStore store, AppUser? user)
+    private readonly DataGridView _productsTableView = CreateGridView();
+    private readonly DataGridView _ordersTableView = CreateGridView();
+
+    private readonly TextBox _productSearchInput = new() { Width = 220, PlaceholderText = "Поиск" };
+    private readonly ComboBox _categorySelector = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
+    private readonly ComboBox _sortingSelector = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
+
+    public ShopMainWindow(DataStore store, AppUser? user)
     {
-        _store = store;
-        _user = user;
+        _dataStorage = store;
+        _currentSessionUser = user;
 
+        InitializeWindow();
+        ConfigureProductView();
+        ConfigureOrderView();
+        ReloadProductList();
+        ReloadOrderList();
+    }
+
+    // ------------------------------------------------------------------
+    // Инициализация окна
+    // ------------------------------------------------------------------
+    private void InitializeWindow()
+    {
         Text = "OOO \"Твой Шаг\" - информационная система";
         WindowState = FormWindowState.Maximized;
         MinimumSize = new Size(980, 620);
-        BackColor = Color.FromArgb(247, 244, 250); // light lavender background for a web-like look
-        Icon = LoadAppIcon();
+        BackColor = Color.FromArgb(247, 244, 250);
+        Icon = LoadApplicationIcon();
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2 };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 88));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.Controls.Add(Header(), 0, 0);
-        root.Controls.Add(Tabs(), 0, 1);
-        Controls.Add(root);
+        var mainLayout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2 };
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 88));
+        mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        ConfigureProducts();
-        ConfigureOrders();
-        RefreshProducts();
-        RefreshOrders();
+        mainLayout.Controls.Add(CreateHeaderPanel(), 0, 0);
+        mainLayout.Controls.Add(CreateTabControl(), 0, 1);
+
+        Controls.Add(mainLayout);
     }
 
-    private Control Header()
+    private Icon? LoadApplicationIcon()
     {
-        var panel = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(88, 24, 69), Padding = new Padding(18, 12, 18, 12) };
-        var logo = new PictureBox { ImageLocation = _store.ImportFile("Icon.png"), SizeMode = PictureBoxSizeMode.Zoom, Width = 90, Dock = DockStyle.Left };
-        var title = new Label
+        string iconPath = Path.Combine(AppContext.BaseDirectory, "import", "Icon.ico");
+        try
+        {
+            return File.Exists(iconPath) ? new Icon(iconPath) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Верхняя панель с логотипом, названием и информацией о пользователе
+    // ------------------------------------------------------------------
+    private Panel CreateHeaderPanel()
+    {
+        var header = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(88, 24, 69),
+            Padding = new Padding(18, 12, 18, 12)
+        };
+
+        var logoBox = new PictureBox
+        {
+            ImageLocation = _dataStorage.ImportFile("Icon.png"),
+            SizeMode = PictureBoxSizeMode.Zoom,
+            Width = 90,
+            Dock = DockStyle.Left
+        };
+
+        var titleLabel = new Label
         {
             Text = "OOO \"Твой Шаг\"",
             Dock = DockStyle.Left,
@@ -50,218 +90,309 @@ public sealed class MainForm : Form
             Font = new Font("Segoe UI", 20F, FontStyle.Bold),
             ForeColor = Color.White
         };
-        var userText = _user is null ? "Гость" : $"{_user.FullName} ({_user.Role})";
-        var info = new Label { Text = userText, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight, Font = new Font("Segoe UI", 11F), ForeColor = Color.White };
-        panel.Controls.Add(info);
-        panel.Controls.Add(title);
-        panel.Controls.Add(logo);
-        return panel;
+
+        string userDisplay = _currentSessionUser == null ? "Гость" : $"{_currentSessionUser.FullName} ({_currentSessionUser.Role})";
+        var userInfo = new Label
+        {
+            Text = userDisplay,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleRight,
+            Font = new Font("Segoe UI", 11F),
+            ForeColor = Color.White
+        };
+
+        header.Controls.Add(userInfo);
+        header.Controls.Add(titleLabel);
+        header.Controls.Add(logoBox);
+        return header;
     }
 
-    private TabControl Tabs()
+    // ------------------------------------------------------------------
+    // Вкладки
+    // ------------------------------------------------------------------
+    private TabControl CreateTabControl()
     {
-        var tabs = new TabControl { Dock = DockStyle.Fill, BackColor = BackColor };
-        tabs.TabPages.Add(new TabPage("Товары") { BackColor = BackColor, Controls = { ProductsPage() } });
+        var tabController = new TabControl { Dock = DockStyle.Fill, BackColor = BackColor };
 
-        if (CanViewOrders)
+        var productsPage = new TabPage("Товары") { BackColor = BackColor, Controls = { CreateProductsLayout() } };
+        tabController.TabPages.Add(productsPage);
+
+        if (CanAccessOrders)
         {
-            tabs.TabPages.Add(new TabPage("Заказы") { BackColor = BackColor, Controls = { OrdersPage() } });
+            var ordersPage = new TabPage("Заказы") { BackColor = BackColor, Controls = { CreateOrdersLayout() } };
+            tabController.TabPages.Add(ordersPage);
         }
 
-        return tabs;
+        return tabController;
     }
 
-    private Control ProductsPage()
+    // ------------------------------------------------------------------
+    // Страница товаров
+    // ------------------------------------------------------------------
+    private TableLayoutPanel CreateProductsLayout()
     {
-        var page = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, Padding = new Padding(12) };
-        page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        page.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        page.Controls.Add(ProductToolbar(), 0, 0);
-        page.Controls.Add(_productsGrid, 0, 1);
-        return page;
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, Padding = new Padding(12) };
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        layout.Controls.Add(BuildProductsToolbar(), 0, 0);
+        layout.Controls.Add(_productsTableView, 0, 1);
+        return layout;
     }
 
-    private FlowLayoutPanel ProductToolbar()
+    private FlowLayoutPanel BuildProductsToolbar()
     {
         var toolbar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
 
-        // toolbar controls (search, category, sort) added below
-
         if (CanFilterProducts)
         {
-            _categoryBox.Items.Add("Все категории");
-            foreach (var category in _store.Data.Products.Select(p => p.Category).Distinct().Order())
-            {
-                _categoryBox.Items.Add(category);
-            }
-            _categoryBox.SelectedIndex = 0;
+            PrepareCategoryFilter();
+            PrepareSortingOptions();
+            WireFilterEvents();
 
-            // style search and selects to match theme
-            _searchBox.BackColor = Color.White;
-            _searchBox.ForeColor = Color.FromArgb(48, 18, 60);
-            _searchBox.Font = new Font("Segoe UI", 10F);
-
-            _categoryBox.FlatStyle = FlatStyle.Flat;
-            _categoryBox.BackColor = Color.White;
-            _categoryBox.ForeColor = Color.FromArgb(48, 18, 60);
-            _categoryBox.Font = new Font("Segoe UI", 10F);
-
-            _sortBox.FlatStyle = FlatStyle.Flat;
-            _sortBox.BackColor = Color.White;
-            _sortBox.ForeColor = Color.FromArgb(48, 18, 60);
-            _sortBox.Font = new Font("Segoe UI", 10F);
-
-            _sortBox.Items.AddRange(["Без сортировки", "Цена по возрастанию", "Цена по убыванию"]);
-            _sortBox.SelectedIndex = 0;
-
-            _searchBox.TextChanged += (_, _) => RefreshProducts();
-            _categoryBox.SelectedIndexChanged += (_, _) => RefreshProducts();
-            _sortBox.SelectedIndexChanged += (_, _) => RefreshProducts();
-
-            toolbar.Controls.AddRange(new Control[] { _searchBox, _categoryBox, _sortBox });
+            toolbar.Controls.AddRange(new Control[] { _productSearchInput, _categorySelector, _sortingSelector });
         }
 
-        if (IsAdmin)
+        if (IsAdministrator)
         {
-            var add = AccentButton("Добавить товар");
-            var edit = new Button { Text = "Редактировать", Height = 34, Width = 140, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(110, 52, 148), ForeColor = Color.White };
-            var delete = new Button { Text = "Удалить", Height = 34, Width = 100, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(160, 80, 180), ForeColor = Color.White };
-            add.Click += (_, _) => EditProduct(null);
-            edit.Click += (_, _) => EditSelectedProduct();
-            delete.Click += (_, _) => DeleteSelectedProduct();
-            toolbar.Controls.AddRange(new Control[] { add, edit, delete });
+            var addBtn = CreateStyledButton("Добавить товар");
+            var editBtn = CreateStyledButton("Редактировать", 140);
+            var deleteBtn = CreateStyledButton("Удалить", 100, Color.FromArgb(160, 80, 180));
+
+            addBtn.Click += (_, _) => OpenProductEditor(null);
+            editBtn.Click += (_, _) => EditSelectedProduct();
+            deleteBtn.Click += (_, _) => RemoveSelectedProduct();
+
+            toolbar.Controls.AddRange(new Control[] { addBtn, editBtn, deleteBtn });
         }
 
         return toolbar;
     }
 
-    private Control OrdersPage()
+    private void PrepareCategoryFilter()
     {
-        var page = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, Padding = new Padding(12) };
-        page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        page.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _categorySelector.Items.Add("Все категории");
+        var categories = _dataStorage.Data.Products.Select(p => p.Category).Distinct().OrderBy(c => c);
+        foreach (var cat in categories) _categorySelector.Items.Add(cat);
+        _categorySelector.SelectedIndex = 0;
 
-        var toolbar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
-        if (IsAdmin)
-        {
-            var add = AccentButton("Добавить заказ");
-            var edit = new Button { Text = "Редактировать", Height = 34, Width = 140, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(110, 52, 148), ForeColor = Color.White };
-            var delete = new Button { Text = "Удалить", Height = 34, Width = 100, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(160, 80, 180), ForeColor = Color.White };
-            add.Click += (_, _) => EditOrder(null);
-            edit.Click += (_, _) => EditSelectedOrder();
-            delete.Click += (_, _) => DeleteSelectedOrder();
-            toolbar.Controls.AddRange([add, edit, delete]);
-        }
-
-        page.Controls.Add(toolbar, 0, 0);
-        page.Controls.Add(_ordersGrid, 0, 1);
-        return page;
+        _productSearchInput.BackColor = _categorySelector.BackColor = _sortingSelector.BackColor = Color.White;
+        _productSearchInput.ForeColor = _categorySelector.ForeColor = _sortingSelector.ForeColor = Color.FromArgb(48, 18, 60);
+        _productSearchInput.Font = _categorySelector.Font = _sortingSelector.Font = new Font("Segoe UI", 10F);
+        _categorySelector.FlatStyle = _sortingSelector.FlatStyle = FlatStyle.Flat;
     }
 
-   private void InitializeProductGridView()
-{
-    _productsGrid.AutoGenerateColumns = false;
-    
-    var builder = new ProductGridBuilder(_productsGrid);
-    builder
-        .AddColumn("Article", "Артикул", 90)
-        .AddColumn("Name", "Название", 130)
-        .AddColumn("Category", "Категория", 130)
-        .AddColumn("Price", "Цена", 80)
-        .AddColumn("Stock", "Кол-во", 90)
-        .AddColumn("Supplier", "Поставщик", 120)
-        .AddColumn("Manufacturer", "Компания", 130)
-        .AddColumn("Description", "Описание", 320);
-    
-    _productsGrid.RowPrePaint += (grid, args) =>
+    private void PrepareSortingOptions()
     {
-        var currentRow = _productsGrid.Rows[args.RowIndex];
-        var currentProduct = currentRow.DataBoundItem as Product;
-        
-        if (currentProduct?.Discount > 15)
-        {
-            var style = currentRow.DefaultCellStyle;
-            style.BackColor = Color.FromArgb(46, 139, 87);
-            style.ForeColor = Color.White;
-        }
-    };
-}
+        _sortingSelector.Items.AddRange(new[] { "Без сортировки", "Цена по возрастанию", "Цена по убыванию" });
+        _sortingSelector.SelectedIndex = 0;
+    }
 
-public class ProductGridBuilder
-{
-    private DataGridView _grid;
-    
-    public ProductGridBuilder(DataGridView grid) => _grid = grid;
-    
-    public ProductGridBuilder AddColumn(string field, string title, int width)
+    private void WireFilterEvents()
     {
-        _grid.Columns.Add(new DataGridViewTextBoxColumn
+        _productSearchInput.TextChanged += (_, _) => ReloadProductList();
+        _categorySelector.SelectedIndexChanged += (_, _) => ReloadProductList();
+        _sortingSelector.SelectedIndexChanged += (_, _) => ReloadProductList();
+    }
+
+    // ------------------------------------------------------------------
+    // Страница заказов
+    // ------------------------------------------------------------------
+    private TableLayoutPanel CreateOrdersLayout()
+    {
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, Padding = new Padding(12) };
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        if (IsAdministrator)
         {
-            DataPropertyName = field,
-            HeaderText = title,
+            var orderToolbar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+            var addOrderBtn = CreateStyledButton("Добавить заказ");
+            var editOrderBtn = CreateStyledButton("Редактировать", 140);
+            var deleteOrderBtn = CreateStyledButton("Удалить", 100, Color.FromArgb(160, 80, 180));
+
+            addOrderBtn.Click += (_, _) => OpenOrderEditor(null);
+            editOrderBtn.Click += (_, _) => EditSelectedOrder();
+            deleteOrderBtn.Click += (_, _) => DeleteSelectedOrder();
+
+            orderToolbar.Controls.AddRange(new[] { addOrderBtn, editOrderBtn, deleteOrderBtn });
+            layout.Controls.Add(orderToolbar, 0, 0);
+        }
+
+        layout.Controls.Add(_ordersTableView, 0, 1);
+        return layout;
+    }
+
+    // ------------------------------------------------------------------
+    // Настройка таблиц
+    // ------------------------------------------------------------------
+    private void ConfigureProductView()
+    {
+        _productsTableView.AutoGenerateColumns = false;
+
+        new ProductTableBuilder(_productsTableView)
+            .AddColumn("Article", "Артикул", 90)
+            .AddColumn("Name", "Название", 130)
+            .AddColumn("Category", "Категория", 130)
+            .AddColumn("Price", "Цена", 80)
+            .AddColumn("Stock", "Кол-во", 90)
+            .AddColumn("Supplier", "Поставщик", 120)
+            .AddColumn("Manufacturer", "Компания", 130)
+            .AddColumn("Description", "Описание", 320);
+
+        ApplyGridViewStyle(_productsTableView);
+        _productsTableView.DoubleClick += (_, _) =>
+        {
+            if (_productsTableView.CurrentRow?.DataBoundItem is Product p)
+                DisplayProductImage(p);
+        };
+    }
+
+    private void ConfigureOrderView()
+    {
+        _ordersTableView.AutoGenerateColumns = false;
+        _ordersTableView.Columns.Add(CreateColumn("Number", "Номер", 70));
+        _ordersTableView.Columns.Add(CreateColumn("OrderDateText", "Дата заказа", 110));
+        _ordersTableView.Columns.Add(CreateColumn("DeliveryDateText", "Дата доставки", 120));
+        _ordersTableView.Columns.Add(CreateColumn("PickupAddress", "Пункт выдачи", 260));
+        _ordersTableView.Columns.Add(CreateColumn("ClientName", "Клиент", 220));
+        _ordersTableView.Columns.Add(CreateColumn("ReceiptCode", "Код", 70));
+        _ordersTableView.Columns.Add(CreateColumn("Status", "Статус", 110));
+        _ordersTableView.Columns.Add(CreateColumn("ItemsText", "Состав заказа", 360));
+
+        ApplyGridViewStyle(_ordersTableView);
+        _ordersTableView.DoubleClick += (_, _) => EditSelectedOrder();
+    }
+
+    private void ApplyGridViewStyle(DataGridView grid)
+    {
+        grid.ColumnHeadersDefaultCellStyle.BackColor = Theme.Header;
+        grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
+        grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
+        grid.DefaultCellStyle.Font = Theme.RegularFont;
+        grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(252, 250, 254);
+        grid.DefaultCellStyle.SelectionBackColor = Theme.Accent;
+        grid.DefaultCellStyle.SelectionForeColor = Color.White;
+        grid.RowPrePaint += (_, args) =>
+        {
+            if (grid.Rows[args.RowIndex].DataBoundItem is Product prod && prod.Discount > 15)
+            {
+                var style = grid.Rows[args.RowIndex].DefaultCellStyle;
+                style.BackColor = Color.FromArgb(46, 139, 87);
+                style.ForeColor = Color.White;
+            }
+        };
+    }
+
+    // ------------------------------------------------------------------
+    // Вспомогательные методы для таблиц
+    // ------------------------------------------------------------------
+    private static DataGridViewColumn CreateColumn(string property, string header, int width) =>
+        new DataGridViewTextBoxColumn
+        {
+            DataPropertyName = property,
+            HeaderText = header,
             Width = width
-        });
-        return this;
-    }
-}
         };
-        // header style
-        _productsGrid.ColumnHeadersDefaultCellStyle.BackColor = Theme.Header;
-        _productsGrid.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
-        _productsGrid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
-        _productsGrid.DefaultCellStyle.Font = Theme.RegularFont;
-        _productsGrid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(252, 250, 254);
-        _productsGrid.DefaultCellStyle.SelectionBackColor = Theme.Accent;
-        _productsGrid.DefaultCellStyle.SelectionForeColor = Color.White;
-        _productsGrid.DoubleClick += (_, _) =>
-        {
-            if (_productsGrid.CurrentRow?.DataBoundItem is Product p) ShowProductImage(p);
-        };
-    }
 
-    private void ConfigureOrders()
+    // ------------------------------------------------------------------
+    // Обновление данных
+    // ------------------------------------------------------------------
+    private void ReloadProductList()
     {
-        _ordersGrid.AutoGenerateColumns = false;
-        _ordersGrid.Columns.Add(TextColumn("Number", "Номер", 70));
-        _ordersGrid.Columns.Add(TextColumn("OrderDateText", "Дата заказа", 110));
-        _ordersGrid.Columns.Add(TextColumn("DeliveryDateText", "Дата доставки", 120));
-        _ordersGrid.Columns.Add(TextColumn("PickupAddress", "Пункт выдачи", 260));
-        _ordersGrid.Columns.Add(TextColumn("ClientName", "Клиент", 220));
-        _ordersGrid.Columns.Add(TextColumn("ReceiptCode", "Код", 70));
-        _ordersGrid.Columns.Add(TextColumn("Status", "Статус", 110));
-        _ordersGrid.Columns.Add(TextColumn("ItemsText", "Состав заказа", 360));
-        _ordersGrid.ColumnHeadersDefaultCellStyle.BackColor = Theme.Header;
-        _ordersGrid.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
-        _ordersGrid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
-        _ordersGrid.DefaultCellStyle.Font = Theme.RegularFont;
-        _ordersGrid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(252, 250, 254);
-        _ordersGrid.DefaultCellStyle.SelectionBackColor = Theme.Accent;
-        _ordersGrid.DefaultCellStyle.SelectionForeColor = Color.White;
-        _ordersGrid.DoubleClick += (_, _) => EditSelectedOrder();
+        var query = _dataStorage.Data.Products.AsEnumerable();
+
+        if (CanFilterProducts)
+        {
+            string searchTerm = _productSearchInput.Text.Trim();
+            if (!string.IsNullOrEmpty(searchTerm))
+            {
+                query = query.Where(p =>
+                    p.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+                    p.Description.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+                    p.Article.Contains(searchTerm, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (_categorySelector.SelectedIndex > 0)
+            {
+                string selectedCat = _categorySelector.SelectedItem.ToString();
+                query = query.Where(p => p.Category == selectedCat);
+            }
+
+            query = _sortingSelector.SelectedIndex switch
+            {
+                1 => query.OrderBy(p => p.Price),
+                2 => query.OrderByDescending(p => p.Price),
+                _ => query
+            };
+        }
+
+        _productsTableView.DataSource = new BindingList<Product>(query.ToList());
     }
 
-    // preview disabled (ProductsGrid_MouseMove removed; double-click now shows image)
-    private void ShowProductImage(Product product)
+    private void ReloadOrderList()
+    {
+        var viewModels = _dataStorage.Data.Orders
+            .Select(o => new OrderViewModel(o, _dataStorage.Data))
+            .ToList();
+        _ordersTableView.DataSource = new BindingList<OrderViewModel>(viewModels);
+    }
+
+    // ------------------------------------------------------------------
+    // Действия с товарами
+    // ------------------------------------------------------------------
+    private void EditSelectedProduct()
+    {
+        if (_productsTableView.CurrentRow?.DataBoundItem is Product target)
+            OpenProductEditor(target);
+    }
+
+    private void OpenProductEditor(Product? product)
+    {
+        using var editor = new ProductEditForm(product, _dataStorage.Data.Products);
+        if (editor.ShowDialog(this) != DialogResult.OK) return;
+
+        if (product == null)
+            _dataStorage.Data.Products.Add(editor.Product);
+
+        _dataStorage.Save();
+        ReloadProductList();
+    }
+
+    private void RemoveSelectedProduct()
+    {
+        if (_productsTableView.CurrentRow?.DataBoundItem is not Product target) return;
+
+        if (MessageBox.Show($"Удалить товар {target.Article}?", "Подтверждение", MessageBoxButtons.YesNo) != DialogResult.Yes)
+            return;
+
+        _dataStorage.Data.Products.Remove(target);
+        _dataStorage.Save();
+        ReloadProductList();
+    }
+
+    private void DisplayProductImage(Product product)
     {
         try
         {
-            var imgPath = Path.Combine(AppContext.BaseDirectory, "import", product.Photo ?? "");
-            if (!File.Exists(imgPath)) imgPath = Path.Combine(AppContext.BaseDirectory, "import", "placeholder.png");
+            string imagePath = Path.Combine(AppContext.BaseDirectory, "import", product.Photo ?? "");
+            if (!File.Exists(imagePath))
+                imagePath = Path.Combine(AppContext.BaseDirectory, "import", "placeholder.png");
 
-            using var imgStream = File.OpenRead(imgPath);
-            using var bmp = new Bitmap(imgStream);
-            var form = new Form
+            using var stream = File.OpenRead(imagePath);
+            using var original = new Bitmap(stream);
+            var preview = new Form
             {
                 Text = product.Name,
                 StartPosition = FormStartPosition.CenterParent,
-                Size = new Size(Math.Min(bmp.Width + 40, 900), Math.Min(bmp.Height + 80, 700)),
+                Size = new Size(Math.Min(original.Width + 40, 900), Math.Min(original.Height + 80, 700)),
                 BackColor = Theme.Background
             };
-            var pb = new PictureBox { Dock = DockStyle.Fill, Image = new Bitmap(bmp), SizeMode = PictureBoxSizeMode.Zoom };
-            form.Controls.Add(pb);
-            form.ShowDialog(this);
-            pb.Image?.Dispose();
-            form.Dispose();
+            var picture = new PictureBox { Dock = DockStyle.Fill, Image = new Bitmap(original), SizeMode = PictureBoxSizeMode.Zoom };
+            preview.Controls.Add(picture);
+            preview.ShowDialog(this);
+            picture.Image?.Dispose();
+            preview.Dispose();
         }
         catch
         {
@@ -269,100 +400,54 @@ public class ProductGridBuilder
         }
     }
 
-
-
-    private void RefreshProducts()
-    {
-        IEnumerable<Product> products = _store.Data.Products;
-        if (CanFilterProducts)
-        {
-            var search = _searchBox.Text.Trim();
-            if (search.Length > 0)
-            {
-                products = products.Where(p =>
-                    p.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                    p.Description.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                    p.Article.Contains(search, StringComparison.OrdinalIgnoreCase));
-            }
-
-            if (_categoryBox.SelectedIndex > 0)
-            {
-                products = products.Where(p => p.Category == _categoryBox.SelectedItem?.ToString());
-            }
-
-            products = _sortBox.SelectedIndex switch
-            {
-                1 => products.OrderBy(p => p.Price),
-                2 => products.OrderByDescending(p => p.Price),
-                3 => products.OrderByDescending(p => p.Discount),
-                _ => products
-            };
-        }
-
-        var list = products.ToList();
-        _productsGrid.DataSource = new BindingList<Product>(list);
-    }
-
-    private void RefreshOrders()
-    {
-        _ordersGrid.DataSource = new BindingList<OrderRow>(_store.Data.Orders.Select(o => new OrderRow(o, _store.Data)).ToList());
-    }
-
-    private void EditSelectedProduct()
-    {
-        if (_productsGrid.CurrentRow?.DataBoundItem is Product product) EditProduct(product);
-    }
-
-    private void EditProduct(Product? product)
-    {
-        using var form = new ProductEditForm(product, _store.Data.Products);
-        if (form.ShowDialog(this) != DialogResult.OK) return;
-
-        if (product is null) _store.Data.Products.Add(form.Product);
-        _store.Save();
-        RefreshProducts();
-    }
-
-    private void DeleteSelectedProduct()
-    {
-        if (_productsGrid.CurrentRow?.DataBoundItem is not Product product) return;
-        if (MessageBox.Show($"Удалить товар {product.Article}?", "Подтверждение", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-
-        _store.Data.Products.Remove(product);
-        _store.Save();
-        RefreshProducts();
-    }
-
+    // ------------------------------------------------------------------
+    // Действия с заказами
+    // ------------------------------------------------------------------
     private void EditSelectedOrder()
     {
-        if (_ordersGrid.CurrentRow?.DataBoundItem is OrderRow row) EditOrder(row.Source);
+        if (_ordersTableView.CurrentRow?.DataBoundItem is OrderViewModel vm)
+            OpenOrderEditor(vm.Source);
     }
 
-    private void EditOrder(Order? order)
+    private void OpenOrderEditor(Order? order)
     {
-        using var form = new OrderEditForm(order, _store.Data);
-        if (form.ShowDialog(this) != DialogResult.OK) return;
+        using var editor = new OrderEditForm(order, _dataStorage.Data);
+        if (editor.ShowDialog(this) != DialogResult.OK) return;
 
-        if (order is null) _store.Data.Orders.Add(form.Order);
-        _store.Save();
-        RefreshOrders();
+        if (order == null)
+            _dataStorage.Data.Orders.Add(editor.Order);
+
+        _dataStorage.Save();
+        ReloadOrderList();
     }
 
     private void DeleteSelectedOrder()
     {
-        if (_ordersGrid.CurrentRow?.DataBoundItem is not OrderRow row) return;
-        if (MessageBox.Show($"Удалить заказ {row.Number}?", "Подтверждение", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        if (_ordersTableView.CurrentRow?.DataBoundItem is not OrderViewModel vm) return;
 
-        _store.Data.Orders.Remove(row.Source);
-        _store.Save();
-        RefreshOrders();
+        if (MessageBox.Show($"Удалить заказ {vm.Number}?", "Подтверждение", MessageBoxButtons.YesNo) != DialogResult.Yes)
+            return;
+
+        _dataStorage.Data.Orders.Remove(vm.Source);
+        _dataStorage.Save();
+        ReloadOrderList();
     }
 
-    private bool IsAdmin => _user?.Role.Contains("Администратор", StringComparison.OrdinalIgnoreCase) == true;
-    private bool CanViewOrders => IsAdmin || _user?.Role.Contains("Менеджер", StringComparison.OrdinalIgnoreCase) == true;
-    private bool CanFilterProducts => CanViewOrders;
+    // ------------------------------------------------------------------
+    // Свойства прав доступа
+    // ------------------------------------------------------------------
+    private bool IsAdministrator =>
+        _currentSessionUser?.Role.Contains("Администратор", StringComparison.OrdinalIgnoreCase) == true;
 
-    private static DataGridView Grid() => new()
+    private bool CanAccessOrders =>
+        IsAdministrator || (_currentSessionUser?.Role.Contains("Менеджер", StringComparison.OrdinalIgnoreCase) == true);
+
+    private bool CanFilterProducts => CanAccessOrders;
+
+    // ------------------------------------------------------------------
+    // Статические вспомогательные методы
+    // ------------------------------------------------------------------
+    private static DataGridView CreateGridView() => new()
     {
         Dock = DockStyle.Fill,
         ReadOnly = true,
@@ -382,39 +467,51 @@ public class ProductGridBuilder
         ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None
     };
 
-    private static DataGridViewTextBoxColumn TextColumn(string property, string header, int width) => new()
+    private static Button CreateStyledButton(string caption, int width = 145, Color? backColor = null) => new()
     {
-        DataPropertyName = property,
-        HeaderText = header,
-        Width = width
+        Text = caption,
+        Height = 34,
+        Width = width,
+        BackColor = backColor ?? Color.FromArgb(120, 72, 170),
+        FlatStyle = FlatStyle.Flat,
+        ForeColor = Color.White
     };
+}
 
-    private static Button AccentButton(string text) => new() { Text = text, Height = 34, Width = 145, BackColor = Color.FromArgb(120, 72, 170), FlatStyle = FlatStyle.Flat, ForeColor = Color.White };
+// ------------------------------------------------------------------
+// Вспомогательный класс для построения колонок таблицы товаров
+// ------------------------------------------------------------------
+public class ProductTableBuilder
+{
+    private readonly DataGridView _targetGrid;
 
-    private static Icon? LoadAppIcon()
+    public ProductTableBuilder(DataGridView grid) => _targetGrid = grid;
+
+    public ProductTableBuilder AddColumn(string field, string title, int width)
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "import", "Icon.ico");
-        try
+        _targetGrid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            return File.Exists(path) ? new Icon(path) : null;
-        }
-        catch
-        {
-            return null;
-        }
+            DataPropertyName = field,
+            HeaderText = title,
+            Width = width
+        });
+        return this;
     }
 }
 
-public sealed class OrderRow
+// ------------------------------------------------------------------
+// ViewModel для строки заказа
+// ------------------------------------------------------------------
+public sealed class OrderViewModel
 {
-    public OrderRow(Order source, StoreData data)
+    public OrderViewModel(Order source, StoreData data)
     {
         Source = source;
         PickupAddress = data.PickupPoints.FirstOrDefault(p => p.Id == source.PickupPointId)?.Address ?? source.PickupPointId.ToString();
-        ItemsText = string.Join("; ", source.Items.Select(i =>
+        ItemsText = string.Join("; ", source.Items.Select(item =>
         {
-            var product = data.Products.FirstOrDefault(p => p.Article == i.ProductArticle);
-            return $"{i.ProductArticle} {product?.Name ?? ""} x{i.Quantity}".Trim();
+            var product = data.Products.FirstOrDefault(p => p.Article == item.ProductArticle);
+            return $"{item.ProductArticle} {product?.Name ?? ""} x{item.Quantity}".Trim();
         }));
     }
 

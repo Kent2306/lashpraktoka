@@ -1,138 +1,200 @@
 namespace ShoeStoreApp;
 
-public sealed class OrderEditForm : Form
+public sealed class OrderEditor : Form
 {
-    private readonly NumericUpDown _number = Number(1, 1_000_000);
-    private readonly TextBox _items = Box();
-    private readonly DateTimePicker _orderDate = new() { Dock = DockStyle.Fill };
-    private readonly DateTimePicker _deliveryDate = new() { Dock = DockStyle.Fill };
-    private readonly ComboBox _pickup = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
-    private readonly TextBox _client = Box();
-    private readonly TextBox _code = Box();
-    private readonly ComboBox _status = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown };
-    private readonly StoreData _data;
-    private readonly Order? _source;
+    private readonly NumericUpDown _orderNumberInput = CreateNumericField(1, 1000000);
+    private readonly TextBox _productsListBox = CreateInputField();
+    private readonly DateTimePicker _creationDatePicker = new() { Dock = DockStyle.Fill };
+    private readonly DateTimePicker _shippingDatePicker = new() { Dock = DockStyle.Fill };
+    private readonly ComboBox _pickupPointSelector = CreateDropdown();
+    private readonly TextBox _customerNameBox = CreateInputField();
+    private readonly TextBox _accessCodeBox = CreateInputField();
+    private readonly ComboBox _orderStateSelector = CreateDropdown(true);
 
-    public Order Order { get; private set; } = new();
+    private readonly ApplicationDatabase _database;
+    private readonly PurchaseOrder? _originalOrder;
 
-    public OrderEditForm(Order? source, StoreData data)
+    public PurchaseOrder ResultOrder { get; private set; } = new();
+
+    public OrderEditor(PurchaseOrder? orderToEdit, ApplicationDatabase dbContext)
     {
-        _source = source;
-        _data = data;
+        _originalOrder = orderToEdit;
+        _database = dbContext;
 
-        Text = source is null ? "Добавление заказа" : "Редактирование заказа";
+        ConfigureWindow(orderToEdit == null);
+        LoadPickupLocations();
+        SetupStatusOptions();
+        BuildLayout();
+
+        if (orderToEdit != null)
+            PrefillForm(orderToEdit);
+        else
+            AssignNewOrderNumber();
+    }
+
+    // ------------------------------------------------------------------
+    // Инициализация окна
+    // ------------------------------------------------------------------
+    private void ConfigureWindow(bool isNewOrder)
+    {
+        Text = isNewOrder ? "Создание заказа" : "Изменение заказа";
         Width = 620;
         Height = 440;
         StartPosition = FormStartPosition.CenterParent;
         BackColor = Theme.Background;
+    }
 
-        foreach (var point in data.PickupPoints)
+    private void LoadPickupLocations()
+    {
+        foreach (var spot in _database.DropOffSpots)
         {
-            _pickup.Items.Add(new PickupItem(point.Id, point.Address));
+            _pickupPointSelector.Items.Add(new LocationItem(spot.LocationId, spot.FullAddress));
         }
-        if (_pickup.Items.Count > 0) _pickup.SelectedIndex = 0;
-        _status.Items.AddRange(["Новый", "Завершен", "Отменен"]);
-
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 2 };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 160));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        AddRow(layout, "Номер", _number);
-        AddRow(layout, "Артикулы и кол-во", _items);
-        AddRow(layout, "Дата заказа", _orderDate);
-        AddRow(layout, "Дата доставки", _deliveryDate);
-        AddRow(layout, "Пункт выдачи", _pickup);
-        AddRow(layout, "Клиент", _client);
-        AddRow(layout, "Код получения", _code);
-        AddRow(layout, "Статус", _status);
-
-        var save = Theme.AccentButton("Сохранить");
-        save.Dock = DockStyle.Right;
-        save.Click += (_, _) => Save();
-        layout.Controls.Add(save, 1, layout.RowCount++);
-        Controls.Add(layout);
-
-        if (source is not null) Fill(source);
-        else _number.Value = data.Orders.Count == 0 ? 1 : data.Orders.Max(o => o.Number) + 1;
+        if (_pickupPointSelector.Items.Count > 0)
+            _pickupPointSelector.SelectedIndex = 0;
     }
 
-    private void Fill(Order order)
+    private void SetupStatusOptions()
     {
-        _number.Value = order.Number;
-        _number.Enabled = false;
-        _items.Text = string.Join(", ", order.Items.Select(i => $"{i.ProductArticle}, {i.Quantity}"));
-        _orderDate.Value = order.OrderDate;
-        _deliveryDate.Value = order.DeliveryDate;
-        SelectPickup(order.PickupPointId);
-        _client.Text = order.ClientName;
-        _code.Text = order.ReceiptCode;
-        _status.Text = order.Status;
+        _orderStateSelector.Items.AddRange(new[] { "Новый", "Завершен", "Отменен" });
     }
 
-    private void Save()
+    // ------------------------------------------------------------------
+    // Построение интерфейса
+    // ------------------------------------------------------------------
+    private void BuildLayout()
     {
-        var items = ParseItems(_items.Text);
-        if (items.Count == 0)
+        var grid = new TableLayoutPanel
         {
-            MessageBox.Show("Укажите состав заказа в формате: А112Т4, 2, F635R4, 1");
+            Dock = DockStyle.Fill,
+            Padding = new Padding(16),
+            ColumnCount = 2
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 160));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        AddFormRow(grid, "Номер заказа", _orderNumberInput);
+        AddFormRow(grid, "Товары (артикул, кол-во)", _productsListBox);
+        AddFormRow(grid, "Дата создания", _creationDatePicker);
+        AddFormRow(grid, "Дата доставки", _shippingDatePicker);
+        AddFormRow(grid, "Пункт выдачи", _pickupPointSelector);
+        AddFormRow(grid, "Покупатель", _customerNameBox);
+        AddFormRow(grid, "Код получения", _accessCodeBox);
+        AddFormRow(grid, "Статус", _orderStateSelector);
+
+        var saveButton = Theme.AccentButton("Сохранить");
+        saveButton.Dock = DockStyle.Right;
+        saveButton.Click += (_, _) => CommitChanges();
+        grid.Controls.Add(saveButton, 1, grid.RowCount++);
+
+        Controls.Add(grid);
+    }
+
+    private void AddFormRow(TableLayoutPanel panel, string labelText, Control inputControl)
+    {
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        panel.Controls.Add(Theme.ThemedLabel(labelText), 0, panel.RowCount);
+        panel.Controls.Add(inputControl, 1, panel.RowCount++);
+    }
+
+    // ------------------------------------------------------------------
+    // Заполнение данными
+    // ------------------------------------------------------------------
+    private void PrefillForm(PurchaseOrder order)
+    {
+        _orderNumberInput.Value = order.Id;
+        _orderNumberInput.Enabled = false;
+
+        string itemsLine = string.Join(", ", order.LineItems.Select(i => $"{i.ProductCode}, {i.Amount}"));
+        _productsListBox.Text = itemsLine;
+
+        _creationDatePicker.Value = order.DateCreated;
+        _shippingDatePicker.Value = order.DateDelivered;
+        SelectPickupLocationById(order.PickupLocationId);
+        _customerNameBox.Text = order.Customer;
+        _accessCodeBox.Text = order.ConfirmationCode;
+        _orderStateSelector.Text = order.State;
+    }
+
+    private void SelectPickupLocationById(int targetId)
+    {
+        for (int i = 0; i < _pickupPointSelector.Items.Count; i++)
+        {
+            if (_pickupPointSelector.Items[i] is LocationItem loc && loc.Id == targetId)
+            {
+                _pickupPointSelector.SelectedIndex = i;
+                break;
+            }
+        }
+    }
+
+    private void AssignNewOrderNumber()
+    {
+        int nextId = _database.Transactions.Count == 0 ? 1 : _database.Transactions.Max(o => o.Id) + 1;
+        _orderNumberInput.Value = nextId;
+    }
+
+    // ------------------------------------------------------------------
+    // Сохранение данных
+    // ------------------------------------------------------------------
+    private void CommitChanges()
+    {
+        var parsedItems = ExtractItemsFromString(_productsListBox.Text);
+        if (parsedItems.Count == 0)
+        {
+            MessageBox.Show("Укажите состав заказа в формате: А112Т4, 2, F635R4, 1", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
-        if (_source is null && _data.Orders.Any(o => o.Number == (int)_number.Value))
+        int currentNumber = (int)_orderNumberInput.Value;
+        if (_originalOrder == null && _database.Transactions.Any(o => o.Id == currentNumber))
         {
-            MessageBox.Show("Заказ с таким номером уже существует.");
+            MessageBox.Show("Заказ с таким номером уже существует.", "Конфликт", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
 
-        Order = _source ?? new Order();
-        Order.Number = (int)_number.Value;
-        Order.Items = items;
-        Order.OrderDate = _orderDate.Value.Date;
-        Order.DeliveryDate = _deliveryDate.Value.Date;
-        Order.PickupPointId = _pickup.SelectedItem is PickupItem item ? item.Id : 1;
-        Order.ClientName = _client.Text.Trim();
-        Order.ReceiptCode = _code.Text.Trim();
-        Order.Status = _status.Text.Trim();
+        ResultOrder = _originalOrder ?? new PurchaseOrder();
+        ResultOrder.Id = currentNumber;
+        ResultOrder.LineItems = parsedItems;
+        ResultOrder.DateCreated = _creationDatePicker.Value.Date;
+        ResultOrder.DateDelivered = _shippingDatePicker.Value.Date;
+        ResultOrder.PickupLocationId = (_pickupPointSelector.SelectedItem as LocationItem)?.Id ?? 1;
+        ResultOrder.Customer = _customerNameBox.Text.Trim();
+        ResultOrder.ConfirmationCode = _accessCodeBox.Text.Trim();
+        ResultOrder.State = _orderStateSelector.Text.Trim();
+
         DialogResult = DialogResult.OK;
     }
 
-    private static List<OrderItem> ParseItems(string value)
+    private static List<PurchaseItem> ExtractItemsFromString(string source)
     {
-        var parts = value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        var result = new List<OrderItem>();
-        for (var i = 0; i + 1 < parts.Length; i += 2)
+        var chunks = source.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var result = new List<PurchaseItem>();
+        for (int i = 0; i + 1 < chunks.Length; i += 2)
         {
-            if (int.TryParse(parts[i + 1], out var quantity))
+            if (int.TryParse(chunks[i + 1], out int count))
             {
-                result.Add(new OrderItem { ProductArticle = parts[i], Quantity = quantity });
+                result.Add(new PurchaseItem { ProductCode = chunks[i], Amount = count });
             }
         }
-
         return result;
     }
 
-    private void SelectPickup(int id)
-    {
-        for (var i = 0; i < _pickup.Items.Count; i++)
-        {
-            if (_pickup.Items[i] is PickupItem item && item.Id == id)
-            {
-                _pickup.SelectedIndex = i;
-                return;
-            }
-        }
-    }
+    // ------------------------------------------------------------------
+    // Фабрики контролов
+    // ------------------------------------------------------------------
+    private static TextBox CreateInputField() => Theme.ThemedTextBox();
 
-    private static TextBox Box() => Theme.ThemedTextBox();
-    private static NumericUpDown Number(decimal min, decimal max) => new() { Minimum = min, Maximum = max, Dock = DockStyle.Fill };
+    private static NumericUpDown CreateNumericField(decimal min, decimal max) =>
+        new() { Minimum = min, Maximum = max, Dock = DockStyle.Fill };
 
-    private static void AddRow(TableLayoutPanel layout, string label, Control input)
-    {
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.Controls.Add(Theme.ThemedLabel(label), 0, layout.RowCount);
-        layout.Controls.Add(input, 1, layout.RowCount++);
-    }
+    private static ComboBox CreateDropdown(bool editable = false) =>
+        new() { Dock = DockStyle.Fill, DropDownStyle = editable ? ComboBoxStyle.DropDown : ComboBoxStyle.DropDownList };
 
-    private sealed record PickupItem(int Id, string Address)
+    // ------------------------------------------------------------------
+    // Вспомогательный класс для пункта выдачи
+    // ------------------------------------------------------------------
+    private sealed record LocationItem(int Id, string Address)
     {
         public override string ToString() => Address;
     }

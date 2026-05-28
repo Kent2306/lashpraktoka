@@ -1,12 +1,16 @@
-namespace ShoeStoreApp;
+using System;
+using System.Windows.Forms;
 
-static class Program
+namespace ShoeStoreApp
 {
-    [STAThread]
-    static void Main()
+    internal static class EntryPoint
     {
-        ApplicationConfiguration.Initialize();
-        Application.SetDefaultFont(new Font("Times New Roman", 10F));
-        Application.Run(new LoginForm());
-    }    
+        [STAThread]
+        private static void Main()
+        {
+            ApplicationConfiguration.Initialize();
+            Application.SetDefaultFont(new Font("Segoe UI", 9.75F));
+            Application.Run(new AuthorizationForm());
+        }
+    }
 }

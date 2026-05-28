@@ -1,56 +1,56 @@
 namespace ShoeStoreApp;
 
-public sealed class Product
+public sealed class MerchandiseItem
 {
-    public string Article { get; set; } = "";
-    public string Name { get; set; } = "";
-    public string Unit { get; set; } = "";
-    public decimal Price { get; set; }
-    public string Supplier { get; set; } = "";
-    public string Manufacturer { get; set; } = "";
-    public string Category { get; set; } = "";
-    public decimal Discount { get; set; }
-    public int Stock { get; set; }
-    public string Description { get; set; } = "";
-    public string Photo { get; set; } = "";
+    public string Code { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Measure { get; set; } = "";
+    public decimal Cost { get; set; }
+    public string Vendor { get; set; } = "";
+    public string Producer { get; set; } = "";
+    public string Type { get; set; } = "";
+    public decimal SalePercent { get; set; }
+    public int QuantityOnHand { get; set; }
+    public string Details { get; set; } = "";
+    public string ImageFile { get; set; } = "";
 }
 
-public sealed class AppUser
+public sealed class SystemAccount
 {
-    public string Role { get; set; } = "";
-    public string FullName { get; set; } = "";
-    public string Login { get; set; } = "";
-    public string Password { get; set; } = "";
+    public string AccessLevel { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public string Username { get; set; } = "";
+    public string Passcode { get; set; } = "";
 }
 
-public sealed class OrderItem
+public sealed class PurchaseItem
 {
-    public string ProductArticle { get; set; } = "";
-    public int Quantity { get; set; }
+    public string ProductCode { get; set; } = "";
+    public int Amount { get; set; }
 }
 
-public sealed class Order
-{
-    public int Number { get; set; }
-    public List<OrderItem> Items { get; set; } = [];
-    public DateTime OrderDate { get; set; }
-    public DateTime DeliveryDate { get; set; }
-    public int PickupPointId { get; set; }
-    public string ClientName { get; set; } = "";
-    public string ReceiptCode { get; set; } = "";
-    public string Status { get; set; } = "";
-}
-
-public sealed class PickupPoint
+public sealed class PurchaseOrder
 {
     public int Id { get; set; }
-    public string Address { get; set; } = "";
+    public List<PurchaseItem> LineItems { get; set; } = new List<PurchaseItem>();
+    public DateTime DateCreated { get; set; }
+    public DateTime DateDelivered { get; set; }
+    public int PickupLocationId { get; set; }
+    public string Customer { get; set; } = "";
+    public string ConfirmationCode { get; set; } = "";
+    public string State { get; set; } = "";
 }
 
-public sealed class StoreData
+public sealed class DropOffLocation
 {
-    public List<Product> Products { get; set; } = [];
-    public List<AppUser> Users { get; set; } = [];
-    public List<Order> Orders { get; set; } = [];
-    public List<PickupPoint> PickupPoints { get; set; } = [];
+    public int LocationId { get; set; }
+    public string FullAddress { get; set; } = "";
+}
+
+public sealed class ApplicationDatabase
+{
+    public List<MerchandiseItem> Inventory { get; set; } = new List<MerchandiseItem>();
+    public List<SystemAccount> Accounts { get; set; } = new List<SystemAccount>();
+    public List<PurchaseOrder> Transactions { get; set; } = new List<PurchaseOrder>();
+    public List<DropOffLocation> DropOffSpots { get; set; } = new List<DropOffLocation>();
 }

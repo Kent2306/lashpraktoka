@@ -1,31 +1,30 @@
 namespace ShoeStoreApp;
 
-public sealed class LoginForm : Form
+public sealed class AuthorizationForm : Form
 {
-    private readonly DataStore _store = new();
-    private readonly TextBox _loginBox = new() { Width = 260 };
-    private readonly TextBox _passwordBox = new() { Width = 260, UseSystemPasswordChar = true };
+    private readonly ShopDataCore _dataCore = new();
+    private readonly TextBox _userNameField = new() { Width = 260 };
+    private readonly TextBox _passwordField = new() { Width = 260, UseSystemPasswordChar = true };
 
-    public LoginForm()
+    public AuthorizationForm()
     {
-        Text = "OOO \"Твой Шаг\" - вход";
-        Width = 460;
-        Height = 360;
+        Text = "OOO \"Твой Шаг\" - авторизация";
+        Size = new Size(460, 360);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Theme.Background;
-        Icon = LoadAppIcon();
+        Icon = LoadApplicationIcon();
 
-        _store.Load();
+        _dataCore.Initialize();
 
-        var logo = new PictureBox
+        var logoBox = new PictureBox
         {
             SizeMode = PictureBoxSizeMode.Zoom,
             Width = 120,
             Height = 70,
-            ImageLocation = _store.ImportFile("Icon.png")
+            ImageLocation = _dataCore.GetImportPath("Icon.png")
         };
 
-        var title = new Label
+        var headerLabel = new Label
         {
             Text = "OOO \"Твой Шаг\"",
             AutoSize = true,
@@ -33,82 +32,83 @@ public sealed class LoginForm : Form
             ForeColor = Color.FromArgb(48, 18, 60)
         };
 
-        var panel = new TableLayoutPanel
+        var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             Padding = new Padding(35),
             RowCount = 8,
             ColumnCount = 1
         };
-        panel.RowStyles.Clear();
-        for (var i = 0; i < 8; i++) panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        for (int i = 0; i < 8; i++)
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        var loginButton = Theme.AccentButton("Войти", 260, 38);
-        loginButton.Click += (_, _) => Login();
+        var submitButton = CreateStyledButton("Войти", 260, 38);
+        submitButton.Click += (_, _) => AttemptLogin();
 
-        var guestButton = Theme.AccentButton("Войти как гость", 260, 36);
-        guestButton.Click += (_, _) => OpenMain(null);
+        var guestButton = CreateStyledButton("Войти как гость", 260, 36);
+        guestButton.Click += (_, _) => OpenMainWindow(null);
 
-        panel.Controls.Add(Center(logo));
-        panel.Controls.Add(Center(title));
-        panel.Controls.Add(Theme.ThemedLabel("Логин"));
-        panel.Controls.Add(_loginBox);
-        panel.Controls.Add(Theme.ThemedLabel("Пароль"));
-        panel.Controls.Add(_passwordBox);
-        panel.Controls.Add(loginButton);
-        panel.Controls.Add(guestButton);
-        Controls.Add(panel);
+        layout.Controls.Add(CenterControl(logoBox));
+        layout.Controls.Add(CenterControl(headerLabel));
+        layout.Controls.Add(Theme.ThemedLabel("Логин"));
+        layout.Controls.Add(_userNameField);
+        layout.Controls.Add(Theme.ThemedLabel("Пароль"));
+        layout.Controls.Add(_passwordField);
+        layout.Controls.Add(submitButton);
+        layout.Controls.Add(guestButton);
 
-        AcceptButton = loginButton;
+        Controls.Add(layout);
+        AcceptButton = submitButton;
     }
 
-    private void Login()
+    private void AttemptLogin()
     {
-        string login = _loginBox.Text.Trim();
-        string password = _passwordBox.Text;
+        string enteredLogin = _userNameField.Text.Trim();
+        string enteredPassword = _passwordField.Text;
 
-        var authorizedUser = _store.Authenticate(login, password);
+        var authenticatedUser = _dataCore.ValidateUser(enteredLogin, enteredPassword);
 
-        bool isLoginFailed = authorizedUser == null;
-        if (isLoginFailed)
+        if (authenticatedUser == null)
         {
-            ShowInvalidCredentialsMessage();
+            DisplayAccessDeniedMessage();
             return;
         }
 
-        LaunchMainWindow(authorizedUser);
+        LaunchMainInterface(authenticatedUser);
     }
 
-    private void ShowInvalidCredentialsMessage()
+    private void DisplayAccessDeniedMessage()
     {
-        MessageBox.Show("Неверный логин или пароль.", "Ошибка входа", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        MessageBox.Show("Неверный логин или пароль.", "Ошибка доступа", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
-    private void LaunchMainWindow(User user)
+    private void LaunchMainInterface(AppUser user)
     {
-        OpenMain(user);
+        OpenMainWindow(user);
     }
 
-    private void OpenMain(AppUser? user)
+    private void OpenMainWindow(AppUser? currentUser)
     {
         Hide();
-        using var form = new MainForm(_store, user);
-        form.ShowDialog(this);
+        using var mainWindow = new MainForm(_dataCore, currentUser);
+        mainWindow.ShowDialog(this);
         Show();
-        _loginBox.Clear();
-        _passwordBox.Clear();
+        _userNameField.Clear();
+        _passwordField.Clear();
     }
 
-    private static Control Center(Control control) => new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Controls = { control } };
+    private static Control CenterControl(Control control)
+        => new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Controls = { control } };
 
-    private static Button AccentButton(string text) => Theme.AccentButton(text, 260, 38);
+    private static Button CreateStyledButton(string caption, int width, int height)
+        => Theme.AccentButton(caption, width, height);
 
-    private static Icon? LoadAppIcon()
+    private static Icon? LoadApplicationIcon()
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "import", "Icon.ico");
+        string iconPath = Path.Combine(AppContext.BaseDirectory, "import", "Icon.ico");
         try
         {
-            return File.Exists(path) ? new Icon(path) : null;
+            return File.Exists(iconPath) ? new Icon(iconPath) : null;
         }
         catch
         {

@@ -1,110 +1,147 @@
 namespace ShoeStoreApp;
 
-public sealed class ProductEditForm : Form
+public sealed class ItemEditorForm : Form
 {
-    private readonly TextBox _article = Box();
-    private readonly TextBox _name = Box();
-    private readonly TextBox _unit = Box("шт.");
-    private readonly NumericUpDown _price = Number(0, 1_000_000);
-    private readonly TextBox _supplier = Box();
-    private readonly TextBox _manufacturer = Box();
-    private readonly TextBox _category = Box();
-    private readonly NumericUpDown _discount = Number(0, 100);
-    private readonly NumericUpDown _stock = Number(0, 100_000);
-    private readonly TextBox _description = Box();
-    private readonly TextBox _photo = Box();
-    private readonly Product? _source;
-    private readonly List<Product> _products;
+    private readonly TextBox _productCode = CreateTextBox();
+    private readonly TextBox _productTitle = CreateTextBox();
+    private readonly TextBox _measureUnit = CreateTextBox("шт.");
+    private readonly NumericUpDown _unitPrice = CreateNumberField(0, 1_000_000);
+    private readonly TextBox _vendorName = CreateTextBox();
+    private readonly TextBox _brandName = CreateTextBox();
+    private readonly TextBox _productCategory = CreateTextBox();
+    private readonly NumericUpDown _discountRate = CreateNumberField(0, 100);
+    private readonly NumericUpDown _availableQuantity = CreateNumberField(0, 100_000);
+    private readonly TextBox _fullDescription = CreateTextBox();
+    private readonly TextBox _imageFileName = CreateTextBox();
 
-    public Product Product { get; private set; } = new();
+    private readonly MerchandiseItem? _originalItem;
+    private readonly List<MerchandiseItem> _catalog;
 
-    public ProductEditForm(Product? source, List<Product> products)
+    public MerchandiseItem ResultItem { get; private set; } = new();
+
+    public ItemEditorForm(MerchandiseItem? itemToEdit, List<MerchandiseItem> existingItems)
     {
-        _source = source;
-        _products = products;
+        _originalItem = itemToEdit;
+        _catalog = existingItems;
 
-        Text = source is null ? "Добавление товара" : "Редактирование товара";
+        ConfigureWindow(itemToEdit == null);
+        BuildLayout();
+
+        if (itemToEdit != null)
+            PrefillForm(itemToEdit);
+    }
+
+    // ------------------------------------------------------------------
+    // Настройка окна
+    // ------------------------------------------------------------------
+    private void ConfigureWindow(bool isNewProduct)
+    {
+        Text = isNewProduct ? "Добавление товара" : "Редактирование товара";
         Width = 520;
         Height = 650;
         StartPosition = FormStartPosition.CenterParent;
         BackColor = Theme.Background;
-
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 2, AutoScroll = true };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        AddRow(layout, "Артикул", _article);
-        AddRow(layout, "Наименование", _name);
-        AddRow(layout, "Единица", _unit);
-        AddRow(layout, "Цена", _price);
-        AddRow(layout, "Поставщик", _supplier);
-        AddRow(layout, "Производитель", _manufacturer);
-        AddRow(layout, "Категория", _category);
-        AddRow(layout, "Скидка, %", _discount);
-        AddRow(layout, "На складе", _stock);
-        AddRow(layout, "Описание", _description);
-        AddRow(layout, "Фото", _photo);
-
-        var save = Theme.AccentButton("Сохранить");
-        save.Dock = DockStyle.Right;
-        save.Click += (_, _) => Save();
-        layout.Controls.Add(save, 1, layout.RowCount++);
-        Controls.Add(layout);
-
-        if (source is not null) Fill(source);
     }
 
-    private void Fill(Product product)
+    private void BuildLayout()
     {
-        _article.Text = product.Article;
-        _article.Enabled = false;
-        _name.Text = product.Name;
-        _unit.Text = product.Unit;
-        _price.Value = product.Price;
-        _supplier.Text = product.Supplier;
-        _manufacturer.Text = product.Manufacturer;
-        _category.Text = product.Category;
-        _discount.Value = product.Discount;
-        _stock.Value = product.Stock;
-        _description.Text = product.Description;
-        _photo.Text = product.Photo;
-    }
-
-    private void Save()
-    {
-        if (string.IsNullOrWhiteSpace(_article.Text) || string.IsNullOrWhiteSpace(_name.Text))
+        var grid = new TableLayoutPanel
         {
-            MessageBox.Show("Заполните артикул и наименование.");
+            Dock = DockStyle.Fill,
+            Padding = new Padding(16),
+            ColumnCount = 2,
+            AutoScroll = true
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        AddFormField(grid, "Артикул", _productCode);
+        AddFormField(grid, "Наименование", _productTitle);
+        AddFormField(grid, "Единица измерения", _measureUnit);
+        AddFormField(grid, "Цена (руб.)", _unitPrice);
+        AddFormField(grid, "Поставщик", _vendorName);
+        AddFormField(grid, "Производитель", _brandName);
+        AddFormField(grid, "Категория", _productCategory);
+        AddFormField(grid, "Скидка (%)", _discountRate);
+        AddFormField(grid, "Остаток на складе", _availableQuantity);
+        AddFormField(grid, "Описание", _fullDescription);
+        AddFormField(grid, "Имя файла фото", _imageFileName);
+
+        var saveButton = Theme.AccentButton("Сохранить");
+        saveButton.Dock = DockStyle.Right;
+        saveButton.Click += (_, _) => CommitChanges();
+        grid.Controls.Add(saveButton, 1, grid.RowCount++);
+
+        Controls.Add(grid);
+    }
+
+    private void AddFormField(TableLayoutPanel panel, string label, Control input)
+    {
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        panel.Controls.Add(Theme.ThemedLabel(label), 0, panel.RowCount);
+        panel.Controls.Add(input, 1, panel.RowCount++);
+    }
+
+    // ------------------------------------------------------------------
+    // Заполнение данными существующего товара
+    // ------------------------------------------------------------------
+    private void PrefillForm(MerchandiseItem item)
+    {
+        _productCode.Text = item.Code;
+        _productCode.Enabled = false;
+        _productTitle.Text = item.Title;
+        _measureUnit.Text = item.Measure;
+        _unitPrice.Value = item.Cost;
+        _vendorName.Text = item.Vendor;
+        _brandName.Text = item.Producer;
+        _productCategory.Text = item.Type;
+        _discountRate.Value = item.SalePercent;
+        _availableQuantity.Value = item.QuantityOnHand;
+        _fullDescription.Text = item.Details;
+        _imageFileName.Text = item.ImageFile;
+    }
+
+    // ------------------------------------------------------------------
+    // Сохранение
+    // ------------------------------------------------------------------
+    private void CommitChanges()
+    {
+        string code = _productCode.Text.Trim();
+        string name = _productTitle.Text.Trim();
+
+        if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(name))
+        {
+            MessageBox.Show("Заполните артикул и наименование товара.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
-        if (_source is null && _products.Any(p => p.Article.Equals(_article.Text.Trim(), StringComparison.OrdinalIgnoreCase)))
+        if (_originalItem == null && _catalog.Any(p => p.Code.Equals(code, StringComparison.OrdinalIgnoreCase)))
         {
-            MessageBox.Show("Товар с таким артикулом уже существует.");
+            MessageBox.Show("Товар с таким артикулом уже существует.", "Конфликт", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
 
-        Product = _source ?? new Product();
-        Product.Article = _article.Text.Trim();
-        Product.Name = _name.Text.Trim();
-        Product.Unit = _unit.Text.Trim();
-        Product.Price = _price.Value;
-        Product.Supplier = _supplier.Text.Trim();
-        Product.Manufacturer = _manufacturer.Text.Trim();
-        Product.Category = _category.Text.Trim();
-        Product.Discount = _discount.Value;
-        Product.Stock = (int)_stock.Value;
-        Product.Description = _description.Text.Trim();
-        Product.Photo = _photo.Text.Trim();
+        ResultItem = _originalItem ?? new MerchandiseItem();
+        ResultItem.Code = code;
+        ResultItem.Title = name;
+        ResultItem.Measure = _measureUnit.Text.Trim();
+        ResultItem.Cost = _unitPrice.Value;
+        ResultItem.Vendor = _vendorName.Text.Trim();
+        ResultItem.Producer = _brandName.Text.Trim();
+        ResultItem.Type = _productCategory.Text.Trim();
+        ResultItem.SalePercent = _discountRate.Value;
+        ResultItem.QuantityOnHand = (int)_availableQuantity.Value;
+        ResultItem.Details = _fullDescription.Text.Trim();
+        ResultItem.ImageFile = _imageFileName.Text.Trim();
+
         DialogResult = DialogResult.OK;
     }
 
-    private static TextBox Box(string text = "") => Theme.ThemedTextBox(text);
-    private static NumericUpDown Number(decimal min, decimal max) => new() { Minimum = min, Maximum = max, DecimalPlaces = 2, Dock = DockStyle.Fill };
+    // ------------------------------------------------------------------
+    // Фабрики контролов
+    // ------------------------------------------------------------------
+    private static TextBox CreateTextBox(string defaultValue = "") => Theme.ThemedTextBox(defaultValue);
 
-    private static void AddRow(TableLayoutPanel layout, string label, Control input)
-    {
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.Controls.Add(Theme.ThemedLabel(label), 0, layout.RowCount);
-        layout.Controls.Add(input, 1, layout.RowCount++);
-    }
+    private static NumericUpDown CreateNumberField(decimal min, decimal max) =>
+        new() { Minimum = min, Maximum = max, DecimalPlaces = 2, Dock = DockStyle.Fill };
 }

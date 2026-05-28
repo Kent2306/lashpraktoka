@@ -3,58 +3,72 @@ using System.Windows.Forms;
 
 namespace ShoeStoreApp;
 
-public static class Theme
+public static class UIStyle
 {
-    public static Color Background => Color.FromArgb(247, 244, 250);
-    public static Color Header => Color.FromArgb(88, 24, 69);
-    public static Color Accent => Color.FromArgb(120, 72, 170);
-    public static Color AccentAlt => Color.FromArgb(160, 80, 180);
-    public static Color Text => Color.FromArgb(48, 18, 60);
+    // Цветовая палитра
+    public static Color LightBg => Color.FromArgb(247, 244, 250);
+    public static Color DarkHeader => Color.FromArgb(88, 24, 69);
+    public static Color PrimaryAccent => Color.FromArgb(120, 72, 170);
+    public static Color SecondaryAccent => Color.FromArgb(160, 80, 180);
+    public static Color DarkText => Color.FromArgb(48, 18, 60);
 
-    public static Font TitleFont => new Font("Segoe UI", 20F, FontStyle.Bold);
-    public static Font RegularFont => new Font("Segoe UI", 10F, FontStyle.Regular);
+    // Шрифты
+    public static Font HeadingFont => new Font("Segoe UI", 20F, FontStyle.Bold);
+    public static Font BodyFont => new Font("Segoe UI", 10F, FontStyle.Regular);
 
-    public static Button AccentButton(string text, int width = 145, int height = 34)
+    // Стилизованные элементы управления
+    public static Button CreatePrimaryButton(string caption, int width = 145, int height = 34)
     {
         return new Button
         {
-            Text = text,
+            Text = caption,
             Height = height,
             Width = width,
-            BackColor = Accent,
+            BackColor = PrimaryAccent,
             FlatStyle = FlatStyle.Flat,
             ForeColor = Color.White,
-            Font = RegularFont
+            Font = BodyFont
         };
     }
 
-    public static Button SecondaryButton(string text, int width = 145, int height = 34)
+    public static Button CreateSecondaryButton(string caption, int width = 145, int height = 34)
     {
         return new Button
         {
-            Text = text,
+            Text = caption,
             Height = height,
             Width = width,
-            BackColor = AccentAlt,
+            BackColor = SecondaryAccent,
             FlatStyle = FlatStyle.Flat,
             ForeColor = Color.White,
-            Font = RegularFont
+            Font = BodyFont
         };
     }
 
-    public static TextBox ThemedTextBox(string text = "", int width = 0, bool password = false)
+    public static TextBox CreateInputField(string defaultValue = "", int customWidth = 0, bool isPassword = false)
     {
-        var tb = new TextBox { Text = text, Dock = DockStyle.Fill };
-        if (width > 0) tb.Width = width;
-        tb.Font = RegularFont;
-        tb.BackColor = Color.White;
-        tb.ForeColor = Text;
-        tb.UseSystemPasswordChar = password;
-        return tb;
+        var box = new TextBox
+        {
+            Text = defaultValue,
+            Dock = DockStyle.Fill,
+            Font = BodyFont,
+            BackColor = Color.White,
+            ForeColor = DarkText,
+            UseSystemPasswordChar = isPassword
+        };
+        if (customWidth > 0) box.Width = customWidth;
+        return box;
     }
 
-    public static Label ThemedLabel(string text)
+    public static Label CreateCaptionLabel(string text)
     {
-        return new Label { Text = text, AutoSize = true, Margin = new Padding(0, 8, 8, 8), Font = RegularFont, ForeColor = Text };
+        return new Label
+        {
+            Text = text,
+            AutoSize = true,
+            Margin = new Padding(0, 8, 8, 8),
+            Font = BodyFont,
+            ForeColor = DarkText
+        };
     }
 }
